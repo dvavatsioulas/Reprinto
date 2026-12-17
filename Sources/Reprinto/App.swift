@@ -6,54 +6,6 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// What the menu and the window share.
-@MainActor
-final class AppState: ObservableObject {
-    @Published var helperInstalled = Helper.isInstalled
-    @Published var search = ""
-    @Published var selection = Set<PrintJob.ID>()
-    @Published var openAtLogin = SMAppService.mainApp.status == .enabled
-    let archive: Archive
-
-    init(archive: Archive) { self.archive = archive }
-
-    func installHelper() {
-        do {
-            try Helper.install()
-            helperInstalled = Helper.isInstalled
-            // The helper runs at once and copies whatever is in the spool; follow its inbox.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [archive] in archive.start() }
-        } catch let failure as Helper.Failure where failure.cancelled {
-        } catch {
-            Reprint.alert("Could not turn on print saving", error.localizedDescription)
-        }
-    }
-
-    func setOpenAtLogin(_ on: Bool) {
-        let service = SMAppService.mainApp
-        do {
-            if on { try service.register() } else { try service.unregister() }
-        } catch {
-            Reprint.alert("Could not change Open at Login", error.localizedDescription)
-        }
-        openAtLogin = service.status == .enabled
-    }
-
-    func uninstallHelper() {
-        archive.importInbox() // keep anything still waiting
-        do {
-            archive.stop()
-            try Helper.uninstall()
-            helperInstalled = Helper.isInstalled
-        } catch let failure as Helper.Failure where failure.cancelled {
-            archive.start()
-        } catch {
-            archive.start()
-            Reprint.alert("Could not turn off print saving", error.localizedDescription)
-        }
-    }
-}
-
 @main
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -73,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var updating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = NSAppearance(named: .darkAqua) // always dark, whatever the system uses
         statusItem.button?.image = NSImage(systemSymbolName: "printer", accessibilityDescription: "Reprinto")
         statusItem.button?.toolTip = "Reprinto"
         let menu = NSMenu()
@@ -88,6 +41,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         updates.tolerance = 30
         RunLoop.main.add(updates, forMode: .common)
+    }
+
+    // MARK: About
+
+    /// The standard panel: icon, name, version and copyright from Info.plist, then a link to the project.
+    private func showAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        let link = NSMutableAttributedString(string: "github.com/dvavatsioulas/Reprinto", attributes: [
+            .link: Updater.homepage, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+        ])
+        link.setAlignment(.center, range: NSRange(location: 0, length: link.length))
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: link])
     }
 
     // MARK: Updates
@@ -132,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "Finish updating Reprinto"
-        alert.informativeText = "This version comes with a new print saving helper. Enter your password once to install it. Until then, the old helper keeps saving your prints."
+        alert.informativeText = "This version comes with a new helper. Enter your password once to install it. Until then, the old helper keeps saving your prints."
         alert.addButton(withTitle: "Install…")
         alert.addButton(withTitle: "Later")
         if alert.runModal() == .alertFirstButtonReturn { state.installHelper() }
@@ -151,10 +116,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         archive.importInbox()
         menu.removeAllItems()
 
-        if !state.helperInstalled {
-            menu.addItem(ActionItem("Turn On Print Saving…") { [state] in state.installHelper() })
-            menu.addItem(.separator())
+        // Turning it on or off installs or removes the root helper, so both ask for the password.
+        let enabled = ActionItem("Enable Reprinto") { [state] in
+            if state.helperInstalled { state.uninstallHelper() } else { state.installHelper() }
         }
+        enabled.state = state.helperInstalled ? .on : .off
+        enabled.toolTip = state.helperInstalled ? "Reprinto saves a copy of everything you print." : "Turn on to save a copy of everything you print."
+        menu.addItem(enabled)
+        state.openAtLogin = SMAppService.mainApp.status == .enabled // may have changed in System Settings
+        let login = ActionItem("Open at Login") { [state] in state.setOpenAtLogin(!state.openAtLogin) }
+        login.state = state.openAtLogin ? .on : .off
+        menu.addItem(login)
+        menu.addItem(.separator())
 
         let recent = archive.jobs.prefix(10)
         menu.addItem(.sectionHeader(title: recent.isEmpty ? "Nothing printed yet" : "Recent Prints"))
@@ -165,11 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(ActionItem("Open Archive Folder", key: "o") { [archive] in archive.openFolder() })
         menu.addItem(.separator())
         menu.addItem(ActionItem("Settings…", key: ",") { [weak self] in self?.showSettings() })
-        menu.addItem(ActionItem("Check for Updates…") { [weak self] in self?.update(userInitiated: true) })
-        if state.helperInstalled {
-            menu.addItem(ActionItem("Turn Off Print Saving…") { [state] in state.uninstallHelper() })
-        }
         menu.addItem(.separator())
+        menu.addItem(ActionItem("Check for Updates…") { [weak self] in self?.update(userInitiated: true) })
+        menu.addItem(ActionItem("About Reprinto") { [weak self] in self?.showAbout() })
         menu.addItem(ActionItem("Quit Reprinto", key: "q") { NSApp.terminate(nil) })
     }
 

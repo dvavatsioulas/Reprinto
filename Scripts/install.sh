@@ -24,4 +24,4 @@ if [ -d "$dir/Reprinto.app" ]; then # upgrading: quit the old copy first
 fi
 ditto "$tmp/Reprinto.app" "$dir/Reprinto.app"
 open "$dir/Reprinto.app"
-echo "Reprinto is installed in $dir. Click Turn On… to start saving your prints."
+echo "Reprinto is installed in $dir. Click Turn On Reprinto… to start saving your prints."

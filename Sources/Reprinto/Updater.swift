@@ -16,6 +16,7 @@ enum Updater {
         init(_ text: String) { errorDescription = text }
     }
 
+    static let homepage = URL(string: "https://github.com/dvavatsioulas/Reprinto")!
     private static let maxDownload = 20 << 20 // bytes; the real download is about 300 KB
 
     private static var feed: URL {

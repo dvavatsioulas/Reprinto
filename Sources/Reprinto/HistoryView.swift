@@ -58,14 +58,14 @@ struct HistoryView: View {
                 .font(.title2)
                 .foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Turn on print saving").font(.headline)
+                Text("Turn on Reprinto").font(.headline)
                 Text("Reprinto needs your password once to install a tiny helper that copies each print out of the macOS print queue.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Button("Turn On…") { state.installHelper() }
+            Button("Turn On Reprinto…") { state.installHelper() }
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
         }
