@@ -1,6 +1,7 @@
 // ReprintoHelper: the only part of Reprinto that runs as root.
 // launchd starts it whenever /var/spool/cups changes. It copies new spool files into the
 // user's inbox and exits. It parses nothing and never changes or deletes anything in the spool.
+// Changing it? Bump Helper.revision so updated apps install the new copy.
 // Copyright © 2026 Dimitris Vavatsioulas
 // SPDX-License-Identifier: MIT
 

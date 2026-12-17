@@ -48,16 +48,33 @@ Documents/Reprinto/
 - 🪶 **Featherweight.** Nothing runs while you're not printing. macOS wakes the helper only when something goes into the print queue.
 - 🧑‍💻 **About 800 lines of Swift 6.** The part that runs as root is under 100 lines, only copies files and parses nothing. Easy to audit.
 - ⚡ **Native everywhere.** Universal binary for Apple Silicon and Intel, macOS 14 Sonoma and newer.
-- 🔒 **Private.** No network access at all, no analytics, no accounts. Your prints stay on your Mac.
+- 🔄 **Updates itself.** Once a day it looks for a new version, asks you, installs it and restarts. Your prints, history and permissions stay.
+- 🔒 **Private.** No analytics, no accounts. Its only network request is the daily update check. Your prints stay on your Mac.
 
 ## Install
 
-1. [Download the latest release](../../releases/latest), unzip it and drag **Reprinto** to **Applications**.
-2. Open Reprinto. If macOS says it **could not verify** the app, click **Done**, then go to **System Settings › Privacy & Security** and click **Open Anyway**. You only do this once.
-3. Click **Turn On…** and enter your password. This installs the helper that copies prints out of the print queue.
-4. Allow access to **Documents** when macOS asks. That's where your prints are saved.
+### Option 1: one command (recommended)
 
-> **Why the warning?** Reprinto is free and open source and isn't sold through Apple's paid developer program, so macOS asks you to confirm apps downloaded with a browser. Prefer Terminal? `xattr -cr /Applications/Reprinto.app` does the same as step 2.
+Paste this in **Terminal**:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dvavatsioulas/Reprinto/main/Scripts/install.sh | sh
+```
+
+It downloads the latest release, checks its signature, puts Reprinto in **Applications** and opens it.
+
+### Option 2: download it yourself
+
+1. [Download the latest release](../../releases/latest), unzip it and drag **Reprinto** to **Applications**.
+2. Open Reprinto. macOS says it **could not verify** the app. Click **Done**.
+3. Go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
+
+> **Why the warning?** Reprinto is free and open source and isn't sold through Apple's paid developer program, so macOS asks you to confirm apps downloaded with a browser. Prefer Terminal? `xattr -cr /Applications/Reprinto.app` does the same as step 3.
+
+### Then
+
+1. Click **Turn On…** and enter your password. This installs the helper that copies prints out of the print queue.
+2. Allow access to **Documents** when macOS asks. That's where your prints are saved.
 
 ## How it works
 
@@ -88,6 +105,10 @@ Sometimes. macOS keeps some print files for a while. Reprinto saves whatever is 
 
 Everyone's. The helper copies every job in the print queue. That's why turning it on needs an administrator password: an admin can read the print queue anyway.
 
+#### How do updates work?
+
+Reprinto checks for a new version once a day. When there is one, it asks you first, then installs it and restarts. You can also choose **Check for Updates…** from the menu. It installs only versions signed by the same developer. Your password is needed again only when an update brings a new print saving helper.
+
 #### How do I turn it off or uninstall it?
 
 Choose **Turn Off Print Saving…** from the menu. It removes the helper. Your saved prints stay in **Documents › Reprinto**. Then drag the app to the Bin.
@@ -107,6 +128,12 @@ Needs only the Xcode Command Line Tools (`xcode-select --install`):
 ```bash
 Scripts/build.sh   # writes build/Reprinto.app
 Tests/run.sh       # end-to-end test with a fake print queue, no root needed
+```
+
+Releases are signed with a key kept outside the repo (`Scripts/make-signing-key.sh` creates it once), so installed copies accept them as updates. `Scripts/release.sh 0.2` sets the version, tests, builds, tags and publishes the release on GitHub.
+
+```bash
+Scripts/release.sh 0.2 [notes.md]
 ```
 
 ---

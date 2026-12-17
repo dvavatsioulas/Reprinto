@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var window: NSWindow?
     private var settingsWindow: NSWindow?
+    private var updating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem.button?.image = NSImage(systemSymbolName: "printer", accessibilityDescription: "Reprinto")
@@ -79,6 +80,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         archive.start()
         if !Helper.isInstalled { showHistory() } // first run: explain and offer to turn it on
+        if Helper.isOutdated { offerHelperUpdate() }
+
+        // Look for updates a minute after launch, then once a day.
+        let updates = Timer(fire: Date(timeIntervalSinceNow: 60), interval: 86_400, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update(userInitiated: false) }
+        }
+        updates.tolerance = 30
+        RunLoop.main.add(updates, forMode: .common)
+    }
+
+    // MARK: Updates
+
+    private func update(userInitiated: Bool) {
+        guard !updating else { return }
+        updating = true
+        Updater.check { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .available(let latest, let url) where confirmUpdate(to: latest):
+                Updater.install(from: url) { [weak self] failure in
+                    self?.updating = false
+                    if let failure { Reprint.alert("Couldn’t update Reprinto", failure) } else { Updater.relaunch() }
+                }
+                return
+            case .upToDate where userInitiated:
+                NSApp.activate(ignoringOtherApps: true)
+                Reprint.alert("You’re up to date", "Reprinto \(Updater.version) is the latest version.")
+            case .failed(let reason) where userInitiated:
+                NSApp.activate(ignoringOtherApps: true)
+                Reprint.alert("Couldn’t check for updates", reason)
+            default: break
+            }
+            updating = false
+        }
+    }
+
+    /// Asks before installing. Return does nothing, so typing can't accept an update by accident.
+    private func confirmUpdate(to latest: String) -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Update to Reprinto \(latest)?"
+        alert.informativeText = "You have version \(Updater.version). Reprinto will restart. Your prints, history and settings stay as they are."
+        alert.addButton(withTitle: "Update").keyEquivalent = ""
+        alert.addButton(withTitle: "Later").keyEquivalent = "\u{1b}"
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// The root helper is a copy made at install time, so an app update that changes it needs the password once.
+    private func offerHelperUpdate() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Finish updating Reprinto"
+        alert.informativeText = "This version comes with a new print saving helper. Enter your password once to install it. Until then, the old helper keeps saving your prints."
+        alert.addButton(withTitle: "Install…")
+        alert.addButton(withTitle: "Later")
+        if alert.runModal() == .alertFirstButtonReturn { state.installHelper() }
     }
 
     /// Opening the app again while it runs shows the history.
@@ -108,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(ActionItem("Open Archive Folder", key: "o") { [archive] in archive.openFolder() })
         menu.addItem(.separator())
         menu.addItem(ActionItem("Settings…", key: ",") { [weak self] in self?.showSettings() })
+        menu.addItem(ActionItem("Check for Updates…") { [weak self] in self?.update(userInitiated: true) })
         if state.helperInstalled {
             menu.addItem(ActionItem("Turn Off Print Saving…") { [state] in state.uninstallHelper() })
         }

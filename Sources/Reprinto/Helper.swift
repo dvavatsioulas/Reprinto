@@ -13,8 +13,20 @@ enum Helper {
     static let inbox = support.appendingPathComponent("Inbox")
     static let plist = "/Library/LaunchDaemons/\(label).plist"
     static let tool = "/Library/PrivilegedHelperTools/\(label)"
+    /// Bump whenever ReprintoHelper or the daemon settings change: an app update then asks once to
+    /// install the new helper. Updates that leave the helper alone need no password.
+    static let revision = 1
+    private static let revisionFile = support.appendingPathComponent("helper-revision")
 
     static var isInstalled: Bool { FileManager.default.fileExists(atPath: plist) }
+
+    /// Installed by an older Reprinto. Helpers from before revisions were recorded are revision 1.
+    static var isOutdated: Bool {
+        guard isInstalled else { return false }
+        let installed = (try? String(contentsOf: revisionFile, encoding: .utf8))
+            .flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 1
+        return installed < revision
+    }
 
     struct Failure: LocalizedError {
         let errorDescription: String?
@@ -47,6 +59,7 @@ enum Helper {
             install -m 644 -o root -g wheel \(quote(temporary.path)) \(quote(plist))
             launchctl bootout system/\(label) 2>/dev/null || true
             launchctl bootstrap system \(quote(plist))
+            echo \(revision) > \(quote(revisionFile.path))
             """, prompt: "Reprinto wants to install a small helper that saves a copy of everything you print.")
     }
 
