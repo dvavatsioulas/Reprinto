@@ -12,6 +12,7 @@ final class AppState: ObservableObject {
     @Published var helperInstalled = Helper.isInstalled
     @Published var search = ""
     @Published var selection = Set<PrintJob.ID>()
+    @Published var openAtLogin = SMAppService.mainApp.status == .enabled
     let archive: Archive
 
     init(archive: Archive) { self.archive = archive }
@@ -26,6 +27,16 @@ final class AppState: ObservableObject {
         } catch {
             Reprint.alert("Could not turn on print saving", error.localizedDescription)
         }
+    }
+
+    func setOpenAtLogin(_ on: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            if on { try service.register() } else { try service.unregister() }
+        } catch {
+            Reprint.alert("Could not change Open at Login", error.localizedDescription)
+        }
+        openAtLogin = service.status == .enabled
     }
 
     func uninstallHelper() {
@@ -58,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var state = AppState(archive: archive)
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var window: NSWindow?
+    private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem.button?.image = NSImage(systemSymbolName: "printer", accessibilityDescription: "Reprinto")
@@ -95,17 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(ActionItem("Show History…", key: "h") { [weak self] in self?.showHistory() })
         menu.addItem(ActionItem("Open Archive Folder", key: "o") { [archive] in archive.openFolder() })
         menu.addItem(.separator())
-
-        let login = ActionItem("Open at Login") {
-            let service = SMAppService.mainApp
-            do {
-                if service.status == .enabled { try service.unregister() } else { try service.register() }
-            } catch {
-                Reprint.alert("Could not change Open at Login", error.localizedDescription)
-            }
-        }
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
+        menu.addItem(ActionItem("Settings…", key: ",") { [weak self] in self?.showSettings() })
         if state.helperInstalled {
             menu.addItem(ActionItem("Turn Off Print Saving…") { [state] in state.uninstallHelper() })
         }
@@ -153,6 +155,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func showSettings() {
+        state.openAtLogin = SMAppService.mainApp.status == .enabled // may have changed in System Settings
+        if settingsWindow == nil {
+            let controller = NSHostingController(rootView: SettingsView(archive: archive, state: state))
+            controller.sizingOptions = .preferredContentSize
+            let window = NSWindow(contentViewController: controller)
+            window.styleMask = [.titled, .closable]
+            window.title = "Reprinto Settings"
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        archive.tidy() // fresh usage figures
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 }
 

@@ -67,7 +67,7 @@ func controlFile(jobID: Int32, name: String, created: Int32, pages: Int32) -> Da
     let copied = Set(try fm.contentsOfDirectory(atPath: inbox.path))
     check(copied == ["c00042", "d00042-001"], "helper copies only spool files: \(copied.sorted())")
 
-    let archive = Archive(folder: archiveFolder, inbox: inbox, support: support)
+    let archive = Archive(folder: archiveFolder, inbox: inbox, support: support, defaults: nil)
     archive.importInbox()
     check(archive.jobs.count == 1, "one job in history")
     let job = archive.jobs.first
@@ -94,9 +94,30 @@ func controlFile(jobID: Int32, name: String, created: Int32, pages: Int32) -> Da
     try Data("%PDF-1.4\n%second\n".utf8).write(to: spool.appendingPathComponent("d00043-001"))
     try helper()
     archive.importInbox()
-    let reloaded = Archive(folder: archiveFolder, inbox: inbox, support: support)
+    let reloaded = Archive(folder: archiveFolder, inbox: inbox, support: support, defaults: nil)
     check(reloaded.jobs.map(\.name) == ["Boarding pass", "Invoice 42.docx"], "history saved, newest first")
     check(Archive.cleanName("a/b: c.pdf") == "a-b- c", "file names are cleaned")
+
+    // Retention: oldest first, the newest always stays.
+    for (id, offset, kilobytes) in [(44, 1200, 300), (45, 1800, 1200)] as [(Int32, Int32, Int)] {
+        try controlFile(jobID: id, name: "Scan \(id)", created: createdSeconds + offset, pages: 1).write(to: spool.appendingPathComponent("c000\(id)"))
+        try (Data("%PDF-1.4\n".utf8) + Data(count: kilobytes * 1000)).write(to: spool.appendingPathComponent("d000\(id)-001"))
+    }
+    try helper()
+    archive.usesBin = false
+    archive.retention = Retention(days: 0, megabytes: 0)
+    archive.importInbox()
+    check(archive.jobs.count == 4 && archive.bytes > 1_500_000, "no limits keep everything: \(archive.bytes) bytes")
+    let oldest = archive.jobs.last?.file ?? ""
+    archive.retention = Retention(days: 30, megabytes: 0)
+    archive.tidy(now: created.addingTimeInterval(30 * 86400 + 900))
+    check(archive.jobs.map(\.name) == ["Scan 45", "Scan 44"], "age limit removes prints older than 30 days")
+    check(!fm.fileExists(atPath: oldest), "their files are gone")
+    archive.retention = Retention(days: 0, megabytes: 1)
+    check(archive.jobs.map(\.name) == ["Scan 45"], "size limit removes the oldest")
+    check(archive.jobs.first?.hasFile == true && archive.bytes > 1_000_000, "the newest stays even over the limit")
+    let restarted = Archive(folder: archiveFolder, inbox: inbox, support: support, defaults: nil)
+    check(restarted.jobs.map(\.name) == ["Scan 45"], "trimmed history is saved")
 }
 
 MainActor.assumeIsolated {

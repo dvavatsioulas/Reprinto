@@ -20,22 +20,63 @@ struct PrintJob: Codable, Identifiable, Hashable {
     var printerName: String { printer.replacingOccurrences(of: "_", with: " ") }
 }
 
+/// How much of the archive to keep. Past either limit the oldest prints go to the Bin.
+struct Retention: Equatable {
+    var days = 0 // 0: forever
+    var megabytes = 1000 // 0: no limit
+
+    static let dayChoices = [30, 91, 182, 365, 730, 0]
+    static let megabyteChoices = [500, 1000, 2000, 5000, 10000, 0]
+
+    init(days: Int = 0, megabytes: Int = 1000) {
+        self.days = days
+        self.megabytes = megabytes
+    }
+
+    init(defaults: UserDefaults) {
+        self.init()
+        if let days = defaults.object(forKey: "keepDays") as? Int { self.days = days }
+        if let megabytes = defaults.object(forKey: "sizeLimitMB") as? Int { self.megabytes = megabytes }
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(days, forKey: "keepDays")
+        defaults.set(megabytes, forKey: "sizeLimitMB")
+    }
+}
+
 @MainActor
 final class Archive: ObservableObject {
     /// Newest first.
     @Published private(set) var jobs: [PrintJob] = []
+    /// Space the saved prints take.
+    @Published private(set) var bytes = 0
+    @Published var retention: Retention {
+        didSet {
+            guard retention != oldValue else { return }
+            defaults.map(retention.save)
+            tidy()
+        }
+    }
     let folder: URL
     let inbox: URL
     private let index: URL
     private var watcher: DispatchSourceFileSystemObject?
     private var importScheduled = false
+    private let defaults: UserDefaults?
+    /// Off only in tests, which should not fill the Bin.
+    var usesBin = true
+    private var tidied = Date.distantPast
 
     init(folder: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Reprinto"),
          inbox: URL = Helper.inbox,
          support: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Reprinto")) {
+            .appendingPathComponent("Reprinto"),
+         defaults: UserDefaults? = .standard) {
         self.folder = folder
         self.inbox = inbox
+        self.defaults = defaults
+        retention = defaults.map(Retention.init(defaults:)) ?? Retention()
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         index = support.appendingPathComponent("history.json")
         let decoder = JSONDecoder()
@@ -86,7 +127,7 @@ final class Archive: ObservableObject {
     /// Turns the helper's raw spool copies into history entries and neatly named files.
     func importInbox() {
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: inbox.path) else { return }
+        let names = (try? fm.contentsOfDirectory(atPath: inbox.path)) ?? []
         var changed = false
 
         // Control files first, so each document finds its job.
@@ -150,6 +191,57 @@ final class Archive: ObservableObject {
             }
         }
         if changed { save() }
+        // Also once an hour, so an age limit applies while nobody prints.
+        if changed || Date().timeIntervalSince(tidied) > 3600 { tidy() }
+    }
+
+    /// Applies the retention limits, oldest first. The newest print always stays, even when it
+    /// alone is over the size limit. Files go to the Bin, so a limit set by mistake can be undone.
+    func tidy(now: Date = Date()) {
+        tidied = now
+        let fm = FileManager.default
+        func size(_ path: String) -> Int { (try? fm.attributesOfItem(atPath: path)[.size] as? Int) ?? 0 }
+        func files(of job: PrintJob) -> [URL] { // the document and any further parts beside it
+            guard let url = job.fileURL, fm.fileExists(atPath: url.path) else { return [] }
+            let base = url.deletingPathExtension().lastPathComponent + " (part "
+            let siblings = (try? fm.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
+            return [url] + siblings.filter { $0.hasPrefix(base) }.map { url.deletingLastPathComponent().appendingPathComponent($0) }
+        }
+
+        var total = jobs.reduce(0) { $0 + files(of: $1).reduce(0) { $0 + size($1.path) } }
+        let cutoff = retention.days > 0 ? now.addingTimeInterval(-Double(retention.days) * 86400) : nil
+        let limit = retention.megabytes > 0 ? retention.megabytes * 1_000_000 : Int.max
+        var removed = Set<PrintJob.ID>()
+        var folders = Set<URL>()
+
+        for job in jobs.dropFirst().reversed() {
+            guard total > limit || cutoff.map({ job.created < $0 }) == true else { break }
+            var gone = true
+            for url in files(of: job) {
+                let bytes = size(url.path)
+                if (usesBin && (try? fm.trashItem(at: url, resultingItemURL: nil)) != nil) || (try? fm.removeItem(at: url)) != nil {
+                    total -= bytes
+                    folders.insert(url.deletingLastPathComponent())
+                } else {
+                    gone = false
+                }
+            }
+            if gone { removed.insert(job.id) }
+        }
+
+        // Drop month and year folders left empty.
+        for month in folders {
+            for directory in [month, month.deletingLastPathComponent()] where directory.path.hasPrefix(folder.path + "/") {
+                let rest = ((try? fm.contentsOfDirectory(atPath: directory.path)) ?? ["?"]).filter { $0 != ".DS_Store" }
+                if rest.isEmpty { try? fm.removeItem(at: directory) }
+            }
+        }
+
+        bytes = max(total, 0)
+        if !removed.isEmpty {
+            jobs.removeAll { removed.contains($0.id) }
+            save()
+        }
     }
 
     private func upsert(_ job: PrintJob) {

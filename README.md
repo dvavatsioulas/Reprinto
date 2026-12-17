@@ -43,6 +43,7 @@ Documents/Reprinto/
 - 🖨️ **Reprint in one click.** The print dialog opens with the original printer already picked.
 - 📂 **Show in Finder.** Every print is a normal PDF in **Documents › Reprinto**, sorted into year and month folders.
 - 🕘 **History.** The last 10 prints sit in the menu bar. A small window lists all of them with date, printer and pages, and you can search it.
+- 🧹 **Never fills your disk.** Pick how long to keep prints (1 month to forever) and a size limit (500 MB to no limit, 1 GB by default). Past a limit the oldest prints move to the Bin, so nothing is lost by mistake.
 - 🪦 **Saves what's already there.** On first launch it takes back whatever macOS still has in its print queue. Older jobs it can't recover still show up in the history with their name and date.
 - 🪶 **Featherweight.** Nothing runs while you're not printing. macOS wakes the helper only when something goes into the print queue.
 - 🧑‍💻 **About 800 lines of Swift 6.** The part that runs as root is under 100 lines, only copies files and parses nothing. Easy to audit.
@@ -90,6 +91,10 @@ Everyone's. The helper copies every job in the print queue. That's why turning i
 #### How do I turn it off or uninstall it?
 
 Choose **Turn Off Print Saving…** from the menu. It removes the helper. Your saved prints stay in **Documents › Reprinto**. Then drag the app to the Bin.
+
+#### Will the archive fill up my disk?
+
+No. By default Reprinto keeps up to 1 GB of prints, which is a few thousand ordinary documents. When a new print takes it over the limit, the oldest prints move to the Bin and leave the history. The newest print always stays. Change both limits in **Settings…** from the menu, which also shows how much space the archive uses.
 
 #### Does a reprint get saved again?
 

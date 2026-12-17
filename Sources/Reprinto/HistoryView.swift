@@ -39,7 +39,7 @@ struct HistoryView: View {
             table
             Divider()
             HStack {
-                Text("\(archive.jobs.count) prints · \(archive.jobs.filter(\.hasFile).count) saved")
+                Text("\(archive.jobs.count) prints · \(archive.jobs.filter(\.hasFile).count) saved · \(archive.bytes.formatted(.byteCount(style: .file)))")
                 Spacer()
                 Button("Open Archive Folder") { archive.openFolder() }
                     .buttonStyle(.link)
